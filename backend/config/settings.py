@@ -19,12 +19,13 @@ def env_list(name: str, default: str = "") -> list[str]:
 
 DEBUG = env_bool("DEBUG", False)
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "")
-if not SECRET_KEY:
-    if DEBUG:
-        SECRET_KEY = "dev-only-insecure-key"
-    else:
-        raise ImproperlyConfigured("SECRET_KEY must be set when DEBUG is false.")
+INSECURE_SECRET_KEYS = {"change-me", "dev-only-insecure-key"}
+
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if DEBUG and not SECRET_KEY:
+    SECRET_KEY = "dev-only-insecure-key"
+if not DEBUG and (not SECRET_KEY or SECRET_KEY in INSECURE_SECRET_KEYS):
+    raise ImproperlyConfigured("Set a real, private SECRET_KEY when DEBUG is false.")
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
 
@@ -79,6 +80,8 @@ DATABASES = {
         "PASSWORD": os.environ.get("DB_PASSWORD", "rag"),
         "HOST": os.environ.get("DB_HOST", "localhost"),
         "PORT": os.environ.get("DB_PORT", "5433"),
+        # Fail fast: an unreachable host must not hang requests or the health probe.
+        "OPTIONS": {"connect_timeout": int(os.environ.get("DB_CONNECT_TIMEOUT", "5"))},
     }
 }
 

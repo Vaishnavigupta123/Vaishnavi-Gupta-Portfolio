@@ -31,3 +31,19 @@ def test_settings_allow_dev_key_when_debug(monkeypatch):
 def test_embedding_dimensions_default_384(monkeypatch):
     s = reload_settings(monkeypatch, DEBUG="true")
     assert s.EMBEDDING_DIMENSIONS == 384
+
+
+@pytest.mark.parametrize("key", ["change-me", "dev-only-insecure-key", "   "])
+def test_settings_reject_placeholder_or_blank_secret_key_when_not_debug(monkeypatch, key):
+    with pytest.raises(ImproperlyConfigured):
+        reload_settings(monkeypatch, DEBUG="false", SECRET_KEY=key)
+
+
+def test_settings_accept_real_secret_key_when_not_debug(monkeypatch):
+    s = reload_settings(monkeypatch, DEBUG="false", SECRET_KEY="x" * 50)
+    assert s.SECRET_KEY == "x" * 50
+
+
+def test_database_connect_timeout_is_bounded(monkeypatch):
+    s = reload_settings(monkeypatch, DEBUG="true")
+    assert 0 < s.DATABASES["default"]["OPTIONS"]["connect_timeout"] <= 10
