@@ -1,0 +1,9 @@
+Django~=5.1
+djangorestframework
+django-cors-headers
+psycopg[binary]
+pgvector
+python-dotenv
+pytest
+pytest-django
+pytest-env

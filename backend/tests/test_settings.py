@@ -1,0 +1,33 @@
+import importlib
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+
+
+def reload_settings(monkeypatch, **env):
+    """Re-import config.settings under a controlled environment (no .env file)."""
+    import dotenv
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    for key in ("SECRET_KEY", "DEBUG"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    import config.settings as s
+
+    return importlib.reload(s)
+
+
+def test_settings_refuse_missing_secret_key_when_not_debug(monkeypatch):
+    with pytest.raises(ImproperlyConfigured):
+        reload_settings(monkeypatch, DEBUG="false")
+
+
+def test_settings_allow_dev_key_when_debug(monkeypatch):
+    s = reload_settings(monkeypatch, DEBUG="true")
+    assert s.SECRET_KEY
+
+
+def test_embedding_dimensions_default_384(monkeypatch):
+    s = reload_settings(monkeypatch, DEBUG="true")
+    assert s.EMBEDDING_DIMENSIONS == 384
