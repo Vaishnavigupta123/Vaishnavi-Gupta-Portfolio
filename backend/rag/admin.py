@@ -1,3 +1,5 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import Chunk, Conversation, Document, Message, PipelineStage
+
+admin.site.register([Document, Chunk, PipelineStage, Conversation, Message])
