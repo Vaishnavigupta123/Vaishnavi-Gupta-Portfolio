@@ -3,7 +3,7 @@ import io
 import zipfile
 
 import docx
-import fitz
+import pymupdf
 
 
 def make_txt(text: str) -> bytes:
@@ -12,11 +12,11 @@ def make_txt(text: str) -> bytes:
 
 def make_pdf(*pages: str) -> bytes:
     """One PDF page per string. Empty string gives a blank page (no text layer)."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     for text in pages or ("",):
         page = doc.new_page()
         if text:
-            page.insert_textbox(fitz.Rect(50, 50, 550, 780), text, fontsize=11)
+            page.insert_textbox(pymupdf.Rect(50, 50, 550, 780), text, fontsize=11)
     data = doc.tobytes()
     doc.close()
     return data
