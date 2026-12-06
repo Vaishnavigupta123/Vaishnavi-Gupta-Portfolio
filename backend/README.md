@@ -33,3 +33,17 @@ See `.env.example`. `SECRET_KEY` is required unless `DEBUG=true`.
 - Embedding vectors are 384-dimensional (fastembed default). The size is frozen in
   `rag/models.py` and the migration. Changing it needs a new migration and re-embedding;
   each chunk stores `embedding_model` and `embedding_dimension` for that reason.
+
+## Documents API (Plan 2)
+All endpoints need an `X-Session-Id` header (16-64 chars: letters, digits, `-`, `_`). A session only sees its own documents.
+
+| Method | URL | What it does |
+|---|---|---|
+| POST | `/api/rag/documents/upload/` | Multipart: `file` (pdf/txt/docx, max 5 MB), optional `strategy` (`fixed`/`recursive`), `chunk_size` (100-4000), `chunk_overlap` |
+| GET | `/api/rag/documents/` | Paginated list with status and pipeline stages |
+| DELETE | `/api/rag/documents/{id}/` | Delete a document and its chunks |
+| GET | `/api/rag/documents/{id}/chunks/` | Paginated chunks (50 per page) |
+
+Errors are `{"code": "...", "detail": "..."}`: `unsupported_type`, `corrupt`, `empty`, `too_large`, `invalid_config`, `no_file`, `duplicate` (409), `document_limit` (409).
+
+Limits and mode (env): `MAX_UPLOAD_BYTES`, `MAX_DOCS_PER_SESSION`, `INGESTION_BACKEND` (`thread` default, `inline` runs synchronously).

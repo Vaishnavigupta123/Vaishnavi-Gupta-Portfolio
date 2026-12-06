@@ -1,8 +1,23 @@
+import hashlib
 import logging
 
-from django.db import connection
+from django.conf import settings
+from django.db import IntegrityError, connection
+from django.db.models import Count, Prefetch
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.generics import ListAPIView
+from rest_framework.parsers import MultiPartParser
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from .models import Chunk, Document, PipelineStage, Status
+from .serializers import ChunkSerializer, DocumentSerializer
+from .services.chunking import STRATEGIES
+from .services.ingestion import IngestionConfig, create_document, dispatch
+from .services.validation import UploadRejected, validate_upload
+from .session import get_session_id
 
 logger = logging.getLogger(__name__)
 
@@ -39,3 +54,112 @@ class HealthView(APIView):
     def get(self, request):
         body = check_health()
         return Response(body, status=200 if body["status"] == "ok" else 503)
+
+
+# ----------------------------------------------------------------- documents
+def error(code: str, detail: str, http_status: int, **extra) -> Response:
+    return Response({"code": code, "detail": detail, **extra}, status=http_status)
+
+
+def session_documents(session_id: str):
+    stages = Prefetch("stages", queryset=PipelineStage.objects.order_by("id"))
+    return (
+        Document.objects.filter(session_id=session_id)
+        .annotate(chunk_count=Count("chunks"))
+        .prefetch_related(stages)
+    )
+
+
+def parse_config(data) -> IngestionConfig:
+    """Read chunking options from the form; raise ValueError with a readable message."""
+    strategy = data.get("strategy") or "recursive"
+    try:
+        size = int(data.get("chunk_size") or settings.DEFAULT_CHUNK_SIZE)
+        overlap = int(data.get("chunk_overlap") or settings.DEFAULT_CHUNK_OVERLAP)
+    except (TypeError, ValueError):
+        raise ValueError("chunk_size and chunk_overlap must be whole numbers.") from None
+    if strategy not in STRATEGIES:
+        raise ValueError(f"strategy must be one of: {', '.join(STRATEGIES)}.")
+    if not settings.MIN_CHUNK_SIZE <= size <= settings.MAX_CHUNK_SIZE:
+        raise ValueError(
+            f"chunk_size must be between {settings.MIN_CHUNK_SIZE} and {settings.MAX_CHUNK_SIZE}."
+        )
+    if not 0 <= overlap < size:
+        raise ValueError("chunk_overlap must be 0 or more and smaller than chunk_size.")
+    return IngestionConfig(strategy, size, overlap)
+
+
+class DocumentUploadView(APIView):
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        session_id = get_session_id(request)
+
+        upfile = request.FILES.get("file")
+        if upfile is None:
+            return error("no_file", "Attach a file in the 'file' field.", 400)
+        try:
+            config = parse_config(request.data)
+        except ValueError as exc:
+            return error("invalid_config", str(exc), 400)
+
+        data = upfile.read(settings.MAX_UPLOAD_BYTES + 1)
+        try:
+            file_type = validate_upload(upfile.name, data)
+        except UploadRejected as exc:
+            return error(exc.code, exc.message, 400)
+
+        content_hash = hashlib.sha256(data).hexdigest()
+        existing = Document.objects.filter(session_id=session_id, content_hash=content_hash).first()
+        if existing:
+            if existing.status != Status.FAILED:
+                return error(
+                    "duplicate", "This file is already in your knowledge base.", 409,
+                    document_id=str(existing.id),
+                )
+            existing.delete()  # a failed attempt must not block a retry
+
+        if Document.objects.filter(session_id=session_id).count() >= settings.MAX_DOCS_PER_SESSION:
+            return error(
+                "document_limit",
+                f"You can keep up to {settings.MAX_DOCS_PER_SESSION} documents. Delete one first.",
+                409,
+            )
+
+        try:
+            doc = create_document(session_id, upfile.name, file_type, data, config)
+        except IntegrityError:  # two identical uploads raced each other
+            return error("duplicate", "This file is already in your knowledge base.", 409)
+
+        dispatch(doc.id, data, config)
+        fresh = session_documents(session_id).get(id=doc.id)
+        return Response(DocumentSerializer(fresh).data, status=status.HTTP_201_CREATED)
+
+
+class DocumentListView(ListAPIView):
+    serializer_class = DocumentSerializer
+
+    def get_queryset(self):
+        return session_documents(get_session_id(self.request)).order_by("-created_at")
+
+
+class DocumentDetailView(APIView):
+    def delete(self, request, pk):
+        doc = get_object_or_404(Document, pk=pk, session_id=get_session_id(request))
+        doc.delete()  # chunks and stages cascade
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ChunkPagination(PageNumberPagination):
+    page_size = 50
+
+
+class DocumentChunksView(ListAPIView):
+    serializer_class = ChunkSerializer
+    pagination_class = ChunkPagination
+
+    def get_queryset(self):
+        doc = get_object_or_404(
+            Document, pk=self.kwargs["pk"], session_id=get_session_id(self.request)
+        )
+        return Chunk.objects.filter(document=doc).order_by("index")
