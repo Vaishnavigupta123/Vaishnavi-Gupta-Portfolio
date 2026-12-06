@@ -138,3 +138,12 @@ def test_thread_backend_runs_in_background(settings):
     doc.refresh_from_db()
     assert doc.status == "completed"
     assert Chunk.objects.filter(document=doc).count() > 1
+
+
+@pytest.mark.django_db
+def test_too_many_chunks_fails_with_readable_message(settings):
+    settings.MAX_CHUNKS_PER_DOCUMENT = 5
+    doc = ingest("a.txt", "txt", make_txt("word " * 2000), IngestionConfig("fixed", 100, 0))
+    assert doc.status == "failed"
+    assert "too many chunks" in doc.error_message.lower()
+    assert doc.chunks.count() == 0

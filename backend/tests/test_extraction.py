@@ -50,3 +50,7 @@ def test_truncated_pdf_gives_extraction_error_not_library_error():
 def test_empty_docx_rejected():
     with pytest.raises(ExtractionError):
         extract_text("docx", make_docx([]))
+
+
+def test_nul_characters_are_removed_from_extracted_text():
+    assert extract_text("txt", b"a\x00b").text == "ab"

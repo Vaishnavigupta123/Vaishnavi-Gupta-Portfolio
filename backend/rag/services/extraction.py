@@ -28,7 +28,7 @@ def extract_text(file_type: str, data: bytes) -> ExtractionResult:
         logger.exception("extraction failed for %s", file_type)
         raise ExtractionError(f"Could not read this {file_type.upper()} file.") from None
 
-    result.text = result.text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    result.text = result.text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not result.text:
         raise ExtractionError("No readable text found in this file.")
     return result

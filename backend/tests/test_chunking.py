@@ -121,3 +121,27 @@ def test_fixed_and_recursive_differ_on_paragraph_text():
 def test_plain_helpers_return_strings():
     assert fixed_chunks("abcdef", 3, 0) == ["abc", "def"]
     assert isinstance(recursive_chunks("abc def", 100, 0)[0], str)
+
+
+def test_overlap_above_half_of_size_is_rejected():
+    with pytest.raises(ValueError):
+        chunk_text("x" * 1000, "fixed", size=100, overlap=51)
+    with pytest.raises(ValueError):
+        chunk_text("x" * 1000, "recursive", size=100, overlap=51)
+    assert chunk_text("x" * 1000, "fixed", size=100, overlap=50)
+
+
+def test_worst_allowed_overlap_keeps_total_output_bounded():
+    text = "x" * 20000
+    for strategy in ("fixed", "recursive"):
+        chunks = chunk_text(text, strategy, size=4000, overlap=2000)
+        assert sum(c.char_count for c in chunks) <= 2.2 * len(text)
+
+
+def test_recursive_never_emits_a_chunk_that_only_repeats_the_previous_one():
+    text = "x" * 700 + "\n\n" + "y" * 700
+    chunks = chunk_text(text, "recursive", size=800, overlap=100)
+    for prev, cur in zip(chunks, chunks[1:]):
+        assert cur.content not in prev.content
+        assert cur.start > prev.start
+        assert cur.start + cur.char_count > prev.start + prev.char_count

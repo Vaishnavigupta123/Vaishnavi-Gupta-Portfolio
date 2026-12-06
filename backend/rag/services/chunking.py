@@ -28,8 +28,8 @@ def _validate(strategy: str, size: int, overlap: int) -> None:
         raise ValueError(f"Unknown chunking strategy: {strategy!r}")
     if size < 1:
         raise ValueError("Chunk size must be at least 1.")
-    if overlap < 0 or overlap >= size:
-        raise ValueError("Overlap must be 0 or more and smaller than the chunk size.")
+    if overlap < 0 or overlap > size // 2:
+        raise ValueError("Overlap must be between 0 and half of the chunk size.")
 
 
 # ---------------------------------------------------------------- fixed size
@@ -85,15 +85,22 @@ def _split_span(text: str, start: int, end: int, budget: int, seps: tuple[str, .
 def _recursive_spans(text: str, size: int, overlap: int) -> list[tuple[int, int]]:
     # Leave room for the overlap so that overlap + piece never exceeds `size`.
     budget = size - overlap
-    spans = []
-    for i, (a, b) in enumerate(_split_span(text, 0, len(text), budget, SEPARATORS)):
-        start = max(0, a - overlap) if i > 0 else a
-        while start < b and text[start].isspace():
-            start += 1
-        while b > start and text[b - 1].isspace():
+    spans: list[tuple[int, int]] = []
+    for a, b in _split_span(text, 0, len(text), budget, SEPARATORS):
+        # trim the piece itself first; a whitespace-only piece must not yield a chunk
+        while a < b and text[a].isspace():
+            a += 1
+        while b > a and text[b - 1].isspace():
             b -= 1
-        if b > start:
-            spans.append((start, b))
+        if b <= a:
+            continue
+        start = a
+        if spans and overlap:
+            # carry the tail of the previous chunk, but always move forward
+            start = max(a - overlap, spans[-1][0] + 1)
+            while start < a and text[start].isspace():
+                start += 1
+        spans.append((start, b))
     return spans
 
 

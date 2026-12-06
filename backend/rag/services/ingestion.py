@@ -24,6 +24,10 @@ GENERIC_ERROR = "Something went wrong while processing this file."
 DOCUMENT_TTL = timedelta(hours=24)
 
 
+class IngestionError(Exception):
+    """A failure whose message is safe to show to the user."""
+
+
 @dataclass
 class IngestionConfig:
     strategy: str
@@ -91,6 +95,11 @@ def run_ingestion(document_id: uuid.UUID, data: bytes, config: IngestionConfig) 
 
         with _stage(doc, "chunking") as details:
             chunks = chunk_text(result.text, config.strategy, config.size, config.overlap)
+            if len(chunks) > settings.MAX_CHUNKS_PER_DOCUMENT:
+                raise IngestionError(
+                    f"This would create too many chunks ({len(chunks)}, max "
+                    f"{settings.MAX_CHUNKS_PER_DOCUMENT}). Use a larger chunk size."
+                )
             with transaction.atomic():
                 Chunk.objects.bulk_create(
                     Chunk(
@@ -116,7 +125,7 @@ def run_ingestion(document_id: uuid.UUID, data: bytes, config: IngestionConfig) 
         doc.status = Status.COMPLETED
         doc.save(update_fields=["char_count", "page_count", "status"])
     except Exception as exc:
-        if isinstance(exc, ExtractionError):
+        if isinstance(exc, (ExtractionError, IngestionError)):
             message = str(exc)
         else:
             logger.exception("ingestion failed for document %s", document_id)

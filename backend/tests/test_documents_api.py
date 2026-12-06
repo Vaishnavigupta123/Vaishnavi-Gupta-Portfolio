@@ -176,3 +176,42 @@ def test_responses_never_contain_tracebacks():
     c = client()
     texts = [upload(c, "a.pdf", b"x").content, upload(c, "a.txt", b"").content, c.get(LIST).content]
     assert all(b"Traceback" not in t for t in texts)
+
+
+def test_overlap_above_half_of_chunk_size_rejected():
+    res = upload(client(), chunk_size="200", chunk_overlap="150")
+    assert res.status_code == 400
+    assert res.json()["code"] == "invalid_config"
+
+
+def test_declared_oversize_body_rejected_before_reading_it():
+    res = client().post(
+        UPLOAD,
+        {"file": SimpleUploadedFile("a.txt", b"hello")},
+        format="multipart",
+        CONTENT_LENGTH=str(10 * 1024 * 1024 * 1024),
+    )
+    assert res.status_code == 413
+    assert res.json()["code"] == "too_large"
+
+
+def test_stale_unfinished_document_can_be_reuploaded():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    c = client()
+    first = upload(c).json()
+    Document.objects.filter(id=first["id"]).update(
+        status="processing", created_at=timezone.now() - timedelta(hours=1)
+    )
+    res = upload(c)
+    assert res.status_code == 201
+    assert Document.objects.count() == 1
+
+
+def test_recent_unfinished_document_still_counts_as_duplicate():
+    c = client()
+    first = upload(c).json()
+    Document.objects.filter(id=first["id"]).update(status="processing")
+    assert upload(c).status_code == 409

@@ -1,10 +1,12 @@
 import hashlib
 import logging
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, connection
 from django.db.models import Count, Prefetch
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.generics import ListAPIView
 from rest_framework.parsers import MultiPartParser
@@ -84,8 +86,8 @@ def parse_config(data) -> IngestionConfig:
         raise ValueError(
             f"chunk_size must be between {settings.MIN_CHUNK_SIZE} and {settings.MAX_CHUNK_SIZE}."
         )
-    if not 0 <= overlap < size:
-        raise ValueError("chunk_overlap must be 0 or more and smaller than chunk_size.")
+    if not 0 <= overlap <= size // 2:
+        raise ValueError("chunk_overlap must be between 0 and half of chunk_size.")
     return IngestionConfig(strategy, size, overlap)
 
 
@@ -94,6 +96,14 @@ class DocumentUploadView(APIView):
 
     def post(self, request):
         session_id = get_session_id(request)
+
+        # Refuse absurd bodies before Django spools them to disk.
+        try:
+            declared = int(request.META.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            declared = 0
+        if declared > settings.MAX_UPLOAD_BYTES + 1024 * 1024:
+            return error("too_large", "The upload is too large.", 413)
 
         upfile = request.FILES.get("file")
         if upfile is None:
@@ -112,12 +122,15 @@ class DocumentUploadView(APIView):
         content_hash = hashlib.sha256(data).hexdigest()
         existing = Document.objects.filter(session_id=session_id, content_hash=content_hash).first()
         if existing:
-            if existing.status != Status.FAILED:
+            stale = existing.status in (Status.PENDING, Status.PROCESSING) and (
+                existing.created_at < timezone.now() - timedelta(seconds=settings.INGESTION_STALE_SECONDS)
+            )
+            if existing.status != Status.FAILED and not stale:
                 return error(
                     "duplicate", "This file is already in your knowledge base.", 409,
                     document_id=str(existing.id),
                 )
-            existing.delete()  # a failed attempt must not block a retry
+            existing.delete()  # a failed or abandoned attempt must not block a retry
 
         if Document.objects.filter(session_id=session_id).count() >= settings.MAX_DOCS_PER_SESSION:
             return error(
