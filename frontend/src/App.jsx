@@ -14,6 +14,7 @@ import TechStack from './components/TechStack'
 import Achievements from './components/Achievements'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
+import RagPlayground from './components/ailab/RagPlayground'
 
 /**
  * Scroll behaviour across route changes.
@@ -68,6 +69,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/build-log/:slug" element={<BuildDetailPage />} />
+        <Route path="/ai-lab/rag" element={<RagPlayground />} />
         <Route path="*" element={<HomePage />} />
       </Routes>
 

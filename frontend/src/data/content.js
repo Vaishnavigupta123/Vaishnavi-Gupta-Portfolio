@@ -63,6 +63,11 @@ export const navLinks = [
   { id: 'contact', label: 'Contact' },
 ]
 
+/** Separate pages (not home sections), listed under "AI Lab" in the navbar. */
+export const labLinks = [
+  { to: '/ai-lab/rag', label: 'RAG Playground', note: 'Upload a document and see it chunked' },
+]
+
 export const about = {
   heading: 'Engineering for the people on the other side of the *screen*',
   paragraphs: [

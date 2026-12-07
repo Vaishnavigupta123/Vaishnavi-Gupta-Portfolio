@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowUpRight, Menu, X } from 'lucide-react'
-import { navLinks, profile } from '../data/content'
+import { labLinks, navLinks, profile } from '../data/content'
 import useScrollSpy from '../hooks/useScrollSpy'
+import AiLabMenu from './ailab/AiLabMenu'
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false)
@@ -140,12 +141,13 @@ export default function Navbar() {
                 </a>
               )
             })}
+            <AiLabMenu />
           </div>
 
             <a
               href="#contact"
               onClick={(e) => go(e, 'contact')}
-              className="hidden items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-4 py-2 text-[13px] font-semibold text-slate-200 backdrop-blur-md transition-all duration-300 hover:border-accent/50 hover:text-white sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-4 py-2 text-[13px] font-semibold text-slate-200 backdrop-blur-md transition-all duration-300 hover:border-accent/50 hover:text-white sm:inline-flex lg:hidden xl:inline-flex"
             >
               Get in touch
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -183,7 +185,7 @@ export default function Navbar() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -20, opacity: 0 }}
               transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-x-4 top-24 rounded-3xl glass-strong p-3"
+              className="absolute inset-x-4 top-24 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-3xl glass-strong p-3"
             >
               {navLinks.map((link, i) => (
                 <motion.a
@@ -204,6 +206,21 @@ export default function Navbar() {
                     0{i + 1}
                   </span>
                 </motion.a>
+              ))}
+              {labLinks.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  onClick={() => setOpen(false)}
+                  className={`flex items-center justify-between rounded-2xl px-4 py-3.5 text-base font-medium transition-colors ${
+                    pathname === link.to
+                      ? 'bg-white/[0.07] text-white'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-white'
+                  }`}
+                >
+                  {link.label}
+                  <span className="font-mono text-[11px] text-accent-warm">AI Lab</span>
+                </Link>
               ))}
             </motion.nav>
           </motion.div>
