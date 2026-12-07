@@ -57,6 +57,7 @@ export const navLinks = [
   { id: 'skills', label: 'Skills' },
   { id: 'experience', label: 'Experience' },
   { id: 'projects', label: 'Projects' },
+  { id: 'buildlog', label: 'Build Log' },
   { id: 'stack', label: 'Stack' },
   { id: 'achievements', label: 'Achievements' },
   { id: 'contact', label: 'Contact' },

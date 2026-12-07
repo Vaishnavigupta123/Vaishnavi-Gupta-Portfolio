@@ -1,11 +1,21 @@
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUp } from 'lucide-react'
 import { navLinks, profile } from '../data/content'
 
 export default function Footer() {
   const year = new Date().getFullYear()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
 
   const go = (e, id) => {
     e.preventDefault()
+
+    // Off the home page the sections do not exist yet — route there first.
+    if (pathname !== '/') {
+      navigate('/', { state: { scrollTo: id } })
+      return
+    }
+
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
   }
 

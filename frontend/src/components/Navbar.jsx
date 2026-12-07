@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowUpRight, Menu, X } from 'lucide-react'
 import { navLinks, profile } from '../data/content'
@@ -8,8 +9,36 @@ export default function Navbar() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
 
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const onHome = pathname === '/'
+
   const ids = useMemo(() => navLinks.map((l) => l.id), [])
-  const active = useScrollSpy(ids)
+  const spied = useScrollSpy(ids)
+
+  // Off the home page the sections do not exist, so the scroll spy has nothing
+  // to report — a build page highlights Build Log instead.
+  const active = onHome ? spied : pathname.startsWith('/build-log') ? 'buildlog' : null
+
+  // Keep the address bar in step with the section in view, so the URL can be
+  // copied and shared. Written with replaceState rather than the router: it
+  // leaves no history entries to click back through, and does not wake the
+  // ScrollManager, which would fight the scroll that triggered it.
+  //
+  // Debounced, because a smooth scroll passes through every section on the way
+  // to its destination — without this the hash would flicker through all of them.
+  useEffect(() => {
+    if (!onHome || !spied) return
+
+    const timer = setTimeout(() => {
+      const target = spied === 'home' ? '/' : `/#${spied}`
+      if (window.location.pathname + window.location.hash !== target) {
+        window.history.replaceState(null, '', target)
+      }
+    }, 250)
+
+    return () => clearTimeout(timer)
+  }, [onHome, spied])
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24)
@@ -35,6 +64,13 @@ export default function Navbar() {
   const go = (e, id) => {
     e.preventDefault()
     setOpen(false)
+
+    // From another route, go home first and let ScrollManager do the scrolling.
+    if (!onHome) {
+      navigate('/', { state: { scrollTo: id } })
+      return
+    }
+
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
