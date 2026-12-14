@@ -6,6 +6,7 @@ from .views import (
     DocumentListView,
     DocumentUploadView,
     HealthView,
+    SearchView,
 )
 
 urlpatterns = [
@@ -14,4 +15,5 @@ urlpatterns = [
     path("documents/upload/", DocumentUploadView.as_view(), name="rag-upload"),
     path("documents/<uuid:pk>/", DocumentDetailView.as_view(), name="rag-document"),
     path("documents/<uuid:pk>/chunks/", DocumentChunksView.as_view(), name="rag-chunks"),
+    path("search/", SearchView.as_view(), name="rag-search"),
 ]

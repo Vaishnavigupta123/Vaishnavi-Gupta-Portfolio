@@ -1,4 +1,4 @@
-"""Ingestion pipeline: extract -> chunk, recording every stage in PipelineStage."""
+"""Ingestion pipeline: extract -> chunk -> embed, recording every stage in PipelineStage."""
 import hashlib
 import logging
 import threading
@@ -14,14 +14,17 @@ from django.utils import timezone
 
 from rag.models import Chunk, Document, PipelineStage, Status
 
+from . import embeddings
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract_text
 
 logger = logging.getLogger(__name__)
 
-STAGE_NAMES = ("ingestion", "extraction", "chunking")
+STAGE_NAMES = ("ingestion", "extraction", "chunking", "embedding")
 GENERIC_ERROR = "Something went wrong while processing this file."
 DOCUMENT_TTL = timedelta(hours=24)
+# Small on purpose: 32 maximum-length chunks peaked near 890 MB of memory, 8 near 400 MB.
+EMBEDDING_BATCH_SIZE = 8
 
 
 class IngestionError(Exception):
@@ -84,6 +87,31 @@ def _stage(doc: Document, name: str):
         stage.save(update_fields=["status", "finished_at", "duration_ms", "details"])
 
 
+def _embed_chunks(doc: Document) -> dict:
+    """Fill in the vector of every chunk and describe what was done."""
+    embedder = embeddings.get_embedder()
+    chunks = list(doc.chunks.order_by("index"))
+    for first in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+        batch = chunks[first : first + EMBEDDING_BATCH_SIZE]
+        try:
+            vectors = embedder.embed_documents([c.content for c in batch])
+        except embeddings.EmbeddingError:
+            logger.exception("embedding failed for document %s", doc.id)
+            raise IngestionError("Could not create embeddings. Please try again.") from None
+        for chunk, vector in zip(batch, vectors, strict=True):
+            chunk.embedding = vector
+            chunk.embedding_model = embedder.model_name
+            chunk.embedding_dimension = embedder.dimensions
+        Chunk.objects.bulk_update(batch, ["embedding", "embedding_model", "embedding_dimension"])
+    return {
+        "model": embedder.model_name,
+        "dimensions": embedder.dimensions,
+        "embeddings": len(chunks),
+        # The model silently ignores text past its token limit, so say how often that happened.
+        "truncated_chunks": sum(c.token_count > settings.EMBEDDING_MAX_TOKENS for c in chunks),
+    }
+
+
 def run_ingestion(document_id: uuid.UUID, data: bytes, config: IngestionConfig) -> None:
     doc = Document.objects.get(id=document_id)
     doc.status = Status.PROCESSING
@@ -119,6 +147,9 @@ def run_ingestion(document_id: uuid.UUID, data: bytes, config: IngestionConfig) 
                 chunks=len(chunks),
                 avg_chunk_chars=round(sum(c.char_count for c in chunks) / len(chunks)),
             )
+
+        with _stage(doc, "embedding") as details:
+            details.update(_embed_chunks(doc))
 
         doc.char_count = len(result.text)
         doc.page_count = result.page_count

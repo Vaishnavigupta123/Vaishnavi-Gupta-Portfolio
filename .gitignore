@@ -9,6 +9,7 @@ dist
 # RAG backend
 backend/.venv/
 backend/.env
+backend/.model-cache/
 __pycache__/
 *.pyc
 .superpowers/

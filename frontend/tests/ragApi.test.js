@@ -143,3 +143,25 @@ test('sharedOverlap ignores tiny coincidences and missing neighbours', () => {
   assert.equal(sharedOverlap('abc the', 'the end'), 0)
   assert.equal(sharedOverlap(undefined, 'anything at all here'), 0)
 })
+
+test('search posts the question and settings as JSON', async () => {
+  const { impl, calls } = fakeFetch(200, { results: [] })
+  const api = client(impl)
+  await api.search({ query: 'what is rag', topK: '3', threshold: '0.4', documentId: 'abc' })
+  assert.equal(calls[0].url, 'http://api.test/api/rag/search/')
+  assert.equal(calls[0].options.method, 'POST')
+  assert.equal(calls[0].options.headers['Content-Type'], 'application/json')
+  assert.equal(calls[0].options.headers['X-Session-Id'], api.sessionId())
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    query: 'what is rag',
+    top_k: 3,
+    threshold: 0.4,
+    document_id: 'abc',
+  })
+})
+
+test('search over all documents sends no document id', async () => {
+  const { impl, calls } = fakeFetch(200, { results: [] })
+  await client(impl).search({ query: 'q', topK: 5, threshold: 0 })
+  assert.equal('document_id' in JSON.parse(calls[0].options.body), false)
+})

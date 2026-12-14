@@ -1,5 +1,7 @@
 import hashlib
 import logging
+import uuid
+from collections.abc import Mapping
 from datetime import timedelta
 
 from django.conf import settings
@@ -9,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.generics import ListAPIView
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,7 +19,9 @@ from rest_framework.views import APIView
 from .models import Chunk, Document, PipelineStage, Status
 from .serializers import ChunkSerializer, DocumentSerializer
 from .services.chunking import STRATEGIES
+from .services.embeddings import EmbeddingError
 from .services.ingestion import IngestionConfig, create_document, dispatch
+from .services.retrieval import search
 from .services.validation import UploadRejected, validate_upload
 from .session import get_session_id
 
@@ -176,3 +180,53 @@ class DocumentChunksView(ListAPIView):
             Document, pk=self.kwargs["pk"], session_id=get_session_id(self.request)
         )
         return Chunk.objects.filter(document=doc).order_by("index")
+
+
+# -------------------------------------------------------------------- search
+MAX_QUERY_CHARS = 500
+DEFAULT_TOP_K = 5
+MAX_TOP_K = 10
+
+
+def parse_search_options(data) -> dict:
+    """Read top_k, threshold and document_id; raise ValueError with a readable message."""
+    top_k = data.get("top_k", DEFAULT_TOP_K)
+    threshold = data.get("threshold", 0)
+    document_id = data.get("document_id") or None
+    try:
+        top_k = int(str(top_k))
+        threshold = float(str(threshold))
+    except ValueError:
+        raise ValueError("top_k and threshold must be numbers.") from None
+    if not 1 <= top_k <= MAX_TOP_K:
+        raise ValueError(f"top_k must be between 1 and {MAX_TOP_K}.")
+    if not 0 <= threshold <= 1:
+        raise ValueError("threshold must be between 0 and 1.")
+    if document_id is not None:
+        try:
+            document_id = uuid.UUID(str(document_id))
+        except ValueError:
+            raise ValueError("document_id is not a valid id.") from None
+    return {"top_k": top_k, "threshold": threshold, "document_id": document_id}
+
+
+class SearchView(APIView):
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        session_id = get_session_id(request)
+        data = request.data
+        query = data.get("query") if isinstance(data, Mapping) else None
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= MAX_QUERY_CHARS:
+            return error("invalid_query", f"Ask a question of 1 to {MAX_QUERY_CHARS} characters.", 400)
+        try:
+            options = parse_search_options(data)
+        except ValueError as exc:
+            return error("invalid_config", str(exc), 400)
+        if options["document_id"]:
+            get_object_or_404(Document, pk=options["document_id"], session_id=session_id)
+        try:
+            return Response(search(session_id, query.strip(), **options))
+        except EmbeddingError:
+            logger.exception("search: embedding failed")
+            return error("embedding_unavailable", "Search is not available right now.", 503)

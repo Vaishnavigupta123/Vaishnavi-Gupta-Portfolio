@@ -6,6 +6,7 @@ import UploadPanel from './UploadPanel'
 import DocumentList from './DocumentList'
 import PipelineStages from './PipelineStages'
 import ChunkInspector from './ChunkInspector'
+import SearchPanel from './SearchPanel'
 
 const isBusy = (doc) => doc.status === 'pending' || doc.status === 'processing'
 
@@ -64,8 +65,8 @@ export default function RagPlayground() {
         RAG Playground
       </h1>
       <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-slate-400">
-        Upload a document and watch a real backend extract its text and split it into chunks.
-        Search and chat over those chunks are the next stages being built.
+        Upload a document and watch a real backend extract its text, split it into chunks and
+        embed them, then search them by meaning. Chat over the results is being built next.
       </p>
       <p className="mt-2 text-[12px] text-slate-500">
         Demo project: please do not upload private or sensitive files.
@@ -105,6 +106,7 @@ export default function RagPlayground() {
           {selected ? (
             <>
               <PipelineStages document={selected} />
+              <SearchPanel documents={documents} selected={selected} />
               <ChunkInspector key={`${selected.id}-${selected.status}`} document={selected} />
             </>
           ) : (

@@ -4,6 +4,7 @@ import pytest
 
 from rag.models import Chunk, Document, PipelineStage
 from rag.services import ingestion
+from rag.services.embeddings import EmbeddingError
 from rag.services.ingestion import IngestionConfig, create_document, dispatch, run_ingestion
 from tests.fixtures import make_docx, make_pdf, make_txt
 
@@ -32,7 +33,7 @@ def test_create_document_sets_metadata_and_pending_stages():
     assert len(doc.content_hash) == 64
     assert doc.expires_at is not None
     s = stages(doc)
-    assert set(s) == {"ingestion", "extraction", "chunking"}
+    assert set(s) == {"ingestion", "extraction", "chunking", "embedding"}
     assert s["ingestion"].status == "completed"
     assert s["extraction"].status == "pending"
 
@@ -83,7 +84,6 @@ def test_chunk_rows_store_content_offsets_and_counts():
     assert first.char_count == len(first.content)
     assert first.token_count >= 1
     assert first.metadata["start"] == 0
-    assert first.embedding is None
 
 
 @pytest.mark.django_db
@@ -147,3 +147,53 @@ def test_too_many_chunks_fails_with_readable_message(settings):
     assert doc.status == "failed"
     assert "too many chunks" in doc.error_message.lower()
     assert doc.chunks.count() == 0
+
+
+@pytest.mark.django_db
+def test_every_chunk_gets_an_embedding():
+    doc = ingest("a.txt", "txt", make_txt(PARA))
+    assert doc.status == "completed"
+    assert not doc.chunks.filter(embedding__isnull=True).exists()
+    assert set(doc.chunks.values_list("embedding_model", flat=True)) == {"fake-embedder"}
+    assert set(doc.chunks.values_list("embedding_dimension", flat=True)) == {384}
+    stage = stages(doc)["embedding"]
+    assert stage.status == "completed"
+    assert stage.duration_ms is not None
+    assert stage.details == {
+        "model": "fake-embedder",
+        "dimensions": 384,
+        "embeddings": doc.chunks.count(),
+        "truncated_chunks": 0,
+    }
+
+
+@pytest.mark.django_db
+def test_chunks_are_embedded_in_small_batches(fake_embedder, monkeypatch):
+    sizes = []
+    real = fake_embedder.embed_documents
+    monkeypatch.setattr(
+        fake_embedder, "embed_documents", lambda texts: sizes.append(len(texts)) or real(texts)
+    )
+    doc = ingest("a.txt", "txt", make_txt("x" * 2000), IngestionConfig("fixed", 100, 0))
+    assert doc.chunks.count() == 20
+    assert sizes == [8, 8, 4]
+
+
+@pytest.mark.django_db
+def test_long_chunks_are_reported_as_truncated():
+    cfg = IngestionConfig("fixed", 4000, 0)
+    doc = ingest("a.txt", "txt", make_txt("word " * 1600), cfg)
+    assert stages(doc)["embedding"].details["truncated_chunks"] >= 1
+
+
+@pytest.mark.django_db
+def test_embedding_failure_marks_the_document_failed(fake_embedder, monkeypatch):
+    def boom(texts):
+        raise EmbeddingError("secret internal detail")
+
+    monkeypatch.setattr(fake_embedder, "embed_documents", boom)
+    doc = ingest("a.txt", "txt", make_txt(PARA))
+    assert doc.status == "failed"
+    assert doc.error_message == "Could not create embeddings. Please try again."
+    assert stages(doc)["chunking"].status == "completed"
+    assert stages(doc)["embedding"].status == "failed"

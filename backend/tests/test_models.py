@@ -101,6 +101,8 @@ def test_chunk_index_unique_per_document():
 
 @pytest.mark.django_db
 def test_cosine_search_orders_nearest_first_and_filters_session():
+    with connection.cursor() as cur:  # exact results: the vector index is approximate
+        cur.execute("SET LOCAL enable_indexscan = off")
     a, b = make_doc("a", "h"), make_doc("b", "h")
     near = make_chunk(a, 0, vec(1.0, 0.1), "near")
     far = make_chunk(a, 1, vec(0.0, 1.0), "far")

@@ -33,7 +33,7 @@ def test_upload_txt_then_list_shows_completed_document_with_stages():
     body = res.json()
     assert body["status"] == "completed"
     assert body["chunk_count"] > 0
-    assert [s["name"] for s in body["stages"]] == ["ingestion", "extraction", "chunking"]
+    assert [s["name"] for s in body["stages"]] == ["ingestion", "extraction", "chunking", "embedding"]
 
     listing = c.get(LIST).json()
     assert listing["count"] == 1

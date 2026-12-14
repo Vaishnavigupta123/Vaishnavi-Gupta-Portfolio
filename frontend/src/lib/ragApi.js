@@ -50,7 +50,7 @@ export function createRagClient({ baseUrl, fetchImpl, storage }) {
     try {
       response = await fetchImpl(`${root}/api/rag${path}`, {
         ...options,
-        headers: { 'X-Session-Id': sessionId() },
+        headers: { ...options.headers, 'X-Session-Id': sessionId() },
       })
     } catch {
       throw new RagApiError('unreachable', 'Cannot reach the server.')
@@ -88,6 +88,19 @@ export function createRagClient({ baseUrl, fetchImpl, storage }) {
 
     deleteDocument(id) {
       return request(`/documents/${id}/`, { method: 'DELETE' })
+    },
+
+    search({ query, topK, threshold, documentId }) {
+      return request('/search/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          top_k: Number(topK),
+          threshold: Number(threshold),
+          ...(documentId ? { document_id: documentId } : {}),
+        }),
+      })
     },
 
     async listChunks(id, page = 1) {
