@@ -78,7 +78,7 @@ DATABASES = {
         "NAME": os.environ.get("DB_NAME", "rag"),
         "USER": os.environ.get("DB_USER", "rag"),
         "PASSWORD": os.environ.get("DB_PASSWORD", "rag"),
-        "HOST": os.environ.get("DB_HOST", "localhost"),
+        "HOST": os.environ.get("DB_HOST", "127.0.0.1"),
         "PORT": os.environ.get("DB_PORT", "5433"),
         # Fail fast: an unreachable host must not hang requests or the health probe.
         "OPTIONS": {"connect_timeout": int(os.environ.get("DB_CONNECT_TIMEOUT", "5"))},

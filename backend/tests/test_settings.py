@@ -47,3 +47,10 @@ def test_settings_accept_real_secret_key_when_not_debug(monkeypatch):
 def test_database_connect_timeout_is_bounded(monkeypatch):
     s = reload_settings(monkeypatch, DEBUG="true")
     assert 0 < s.DATABASES["default"]["OPTIONS"]["connect_timeout"] <= 10
+
+
+def test_database_host_defaults_to_ipv4_loopback(monkeypatch):
+    # The local DB is published on 127.0.0.1 only; "localhost" tries ::1 first and stalls.
+    monkeypatch.delenv("DB_HOST", raising=False)
+    s = reload_settings(monkeypatch, DEBUG="true")
+    assert s.DATABASES["default"]["HOST"] == "127.0.0.1"
