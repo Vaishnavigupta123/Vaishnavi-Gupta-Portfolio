@@ -27,7 +27,8 @@ if DEBUG and not SECRET_KEY:
 if not DEBUG and (not SECRET_KEY or SECRET_KEY in INSECURE_SECRET_KEYS):
     raise ImproperlyConfigured("Set a real, private SECRET_KEY when DEBUG is false.")
 
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+# ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
