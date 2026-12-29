@@ -1,0 +1,12 @@
+Django~=5.1          # backend web framework
+djangorestframework  # builds the REST APIs
+django-cors-headers  # lets the frontend call the backend (CORS)
+psycopg[binary]      # PostgreSQL database driver
+pgvector             # stores and searches embeddings (vectors) in the database
+python-dotenv        # loads settings from the .env file
+pytest               # test runner
+pytest-django        # runs pytest with Django
+pytest-env           # sets environment variables for tests
+PyMuPDF              # extracts text from PDF files
+python-docx          # extracts text from DOCX (Word) files
+fastembed            # turns text into embeddings with a local model
