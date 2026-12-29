@@ -10,3 +10,4 @@ pytest-env           # sets environment variables for tests
 PyMuPDF              # extracts text from PDF files
 python-docx          # extracts text from DOCX (Word) files
 fastembed            # turns text into embeddings with a local model
+gunicorn
