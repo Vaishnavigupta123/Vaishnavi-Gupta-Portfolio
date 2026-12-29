@@ -34,6 +34,13 @@ See `.env.example`. `SECRET_KEY` is required unless `DEBUG=true`.
   `rag/models.py` and the migration. Changing it needs a new migration and re-embedding;
   each chunk stores `embedding_model` and `embedding_dimension` for that reason.
 
+## Ask API (Plan 4)
+`POST /api/rag/ask/` with `X-Session-Id` and JSON `{"query": "...", "top_k": 5, "threshold": 0.35, "document_id": "..."}` (only `query` is required).
+
+The reply is a stream of server-sent events: `sources`, then `token` pieces, then `done`. A failure after the stream has started arrives as an `error` event with `code` `llm_not_configured`, `llm_busy` or `llm_unavailable`.
+
+Chunks less similar than `ANSWER_MIN_SIMILARITY` (default 0.35) are left out. If none remain, the model is not called. Answering needs `GEMINI_API_KEY` in `.env`; the question and the matching chunks are sent to Google.
+
 ## Documents API (Plan 2)
 All endpoints need an `X-Session-Id` header (16-64 chars: letters, digits, `-`, `_`). A session only sees its own documents.
 

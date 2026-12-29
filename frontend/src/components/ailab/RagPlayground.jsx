@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Layers, MessageSquare, RefreshCw, Search } from 'lucide-react'
 import { rag } from '../../lib/ragClient'
 import { profile } from '../../data/content'
 import UploadPanel from './UploadPanel'
@@ -7,14 +7,22 @@ import DocumentList from './DocumentList'
 import PipelineStages from './PipelineStages'
 import ChunkInspector from './ChunkInspector'
 import SearchPanel from './SearchPanel'
+import AskPanel from './AskPanel'
 
 const isBusy = (doc) => doc.status === 'pending' || doc.status === 'processing'
+
+const TABS = [
+  { id: 'ask', label: 'Ask', hint: 'Get a written answer', icon: MessageSquare },
+  { id: 'search', label: 'Search', hint: 'See what gets retrieved', icon: Search },
+  { id: 'chunks', label: 'Chunks', hint: 'How the file was split', icon: Layers },
+]
 
 export default function RagPlayground() {
   const [documents, setDocuments] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState('ask')
 
   const refresh = useCallback(async () => {
     try {
@@ -66,7 +74,7 @@ export default function RagPlayground() {
       </h1>
       <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-slate-400">
         Upload a document and watch a real backend extract its text, split it into chunks and
-        embed them, then search them by meaning. Chat over the results is being built next.
+        embed them, then ask questions or search them by meaning.
       </p>
       <p className="mt-2 text-[12px] text-slate-500">
         Demo project: please do not upload private or sensitive files.
@@ -106,8 +114,45 @@ export default function RagPlayground() {
           {selected ? (
             <>
               <PipelineStages document={selected} />
-              <SearchPanel documents={documents} selected={selected} />
-              <ChunkInspector key={`${selected.id}-${selected.status}`} document={selected} />
+              <div role="tablist" aria-label="Explore your documents" className="grid grid-cols-3 gap-2">
+                {TABS.map(({ id, label, hint, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    id={`tab-${id}`}
+                    aria-selected={tab === id}
+                    aria-controls={`panel-${id}`}
+                    onClick={() => setTab(id)}
+                    className={`rounded-2xl border px-3 py-3 text-left transition-colors sm:px-4 ${
+                      tab === id
+                        ? 'border-accent bg-accent/15 text-slate-50'
+                        : 'border-white/10 bg-white/[0.02] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      <Icon className="h-4 w-4" /> {label}
+                    </span>
+                    <span className="mt-1 hidden text-[11px] text-slate-500 sm:block">{hint}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* All three stay mounted, so switching tabs keeps questions and results. */}
+              <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" hidden={tab !== 'ask'}>
+                <AskPanel documents={documents} selected={selected} />
+              </div>
+              <div role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden={tab !== 'search'}>
+                <SearchPanel documents={documents} selected={selected} />
+              </div>
+              <div role="tabpanel" id="panel-chunks" aria-labelledby="tab-chunks" hidden={tab !== 'chunks'}>
+                <ChunkInspector key={`${selected.id}-${selected.status}`} document={selected} />
+                {selected.status !== 'completed' && (
+                  <p className="glass rounded-2xl p-6 text-center text-sm text-slate-500">
+                    Chunks appear here once the file has been processed.
+                  </p>
+                )}
+              </div>
             </>
           ) : (
             <div className="glass rounded-2xl p-10 text-center text-sm text-slate-500">

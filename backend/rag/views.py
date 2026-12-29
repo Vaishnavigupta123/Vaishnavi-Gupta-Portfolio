@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Mapping
@@ -7,6 +8,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import IntegrityError, connection
 from django.db.models import Count, Prefetch
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -18,6 +20,7 @@ from rest_framework.views import APIView
 
 from .models import Chunk, Document, PipelineStage, Status
 from .serializers import ChunkSerializer, DocumentSerializer
+from .services.answering import answer
 from .services.chunking import STRATEGIES
 from .services.embeddings import EmbeddingError
 from .services.ingestion import IngestionConfig, create_document, dispatch
@@ -210,23 +213,51 @@ def parse_search_options(data) -> dict:
     return {"top_k": top_k, "threshold": threshold, "document_id": document_id}
 
 
+def run_search(request, default_threshold: float = 0):
+    """Validate the question and search. Returns the result dict, or an error Response."""
+    session_id = get_session_id(request)
+    data = request.data
+    query = data.get("query") if isinstance(data, Mapping) else None
+    if not isinstance(query, str) or not 1 <= len(query.strip()) <= MAX_QUERY_CHARS:
+        return error("invalid_query", f"Ask a question of 1 to {MAX_QUERY_CHARS} characters.", 400)
+    try:
+        options = parse_search_options({"threshold": default_threshold, **data})
+    except ValueError as exc:
+        return error("invalid_config", str(exc), 400)
+    if options["document_id"]:
+        get_object_or_404(Document, pk=options["document_id"], session_id=session_id)
+    try:
+        return search(session_id, query.strip(), **options)
+    except EmbeddingError:
+        logger.exception("search: embedding failed")
+        return error("embedding_unavailable", "Search is not available right now.", 503)
+
+
 class SearchView(APIView):
     parser_classes = [JSONParser]
 
     def post(self, request):
-        session_id = get_session_id(request)
-        data = request.data
-        query = data.get("query") if isinstance(data, Mapping) else None
-        if not isinstance(query, str) or not 1 <= len(query.strip()) <= MAX_QUERY_CHARS:
-            return error("invalid_query", f"Ask a question of 1 to {MAX_QUERY_CHARS} characters.", 400)
-        try:
-            options = parse_search_options(data)
-        except ValueError as exc:
-            return error("invalid_config", str(exc), 400)
-        if options["document_id"]:
-            get_object_or_404(Document, pk=options["document_id"], session_id=session_id)
-        try:
-            return Response(search(session_id, query.strip(), **options))
-        except EmbeddingError:
-            logger.exception("search: embedding failed")
-            return error("embedding_unavailable", "Search is not available right now.", 503)
+        found = run_search(request)
+        return found if isinstance(found, Response) else Response(found)
+
+
+# ----------------------------------------------------------------------- ask
+def sse(events):
+    """Format (event, data) pairs as server-sent events."""
+    for name, data in events:
+        yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+
+
+class AskView(APIView):
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        found = run_search(request, settings.ANSWER_MIN_SIMILARITY)
+        if isinstance(found, Response):
+            return found
+        response = StreamingHttpResponse(
+            sse(answer(get_session_id(request), found)), content_type="text/event-stream"
+        )
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"  # proxies must pass each piece on at once
+        return response

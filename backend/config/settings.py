@@ -101,6 +101,13 @@ EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 EMBEDDING_CACHE_DIR = os.environ.get("EMBEDDING_CACHE_DIR", str(BASE_DIR / ".model-cache"))
 EMBEDDING_MAX_TOKENS = 512  # the model ignores anything past this
 
+# Answer generation. The key is read from the environment only; never give it a default.
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Chunks less similar than this to the question are not sent to the model.
+ANSWER_MIN_SIMILARITY = float(os.environ.get("ANSWER_MIN_SIMILARITY", "0.35"))
+
 # Upload and ingestion limits
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
 MAX_DOCS_PER_SESSION = int(os.environ.get("MAX_DOCS_PER_SESSION", "5"))

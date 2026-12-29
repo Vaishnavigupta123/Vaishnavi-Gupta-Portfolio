@@ -1,9 +1,35 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Search } from 'lucide-react'
+import { Info, Loader2, Search } from 'lucide-react'
 import { rag } from '../../lib/ragClient'
 
 const field =
   'mt-1 w-full rounded-xl border border-white/10 bg-ink-800 px-3 py-2 text-sm text-slate-200 focus:border-accent/60 focus:outline-none'
+
+/** A retrieved chunk, shortened so that several results fit on one screen. */
+function ChunkText({ text }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 280
+  return (
+    <>
+      <p
+        className={`mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-300 ${
+          long && !open ? 'line-clamp-4' : ''
+        }`}
+      >
+        {text}
+      </p>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="mt-1 text-[12px] font-semibold text-accent hover:underline"
+        >
+          {open ? 'Show less' : 'Show full chunk'}
+        </button>
+      )}
+    </>
+  )
+}
 
 export default function SearchPanel({ documents, selected }) {
   const [query, setQuery] = useState('')
@@ -42,7 +68,12 @@ export default function SearchPanel({ documents, selected }) {
     <section className="glass rounded-2xl p-5">
       <h2 className="font-display text-base font-semibold text-slate-100">Semantic search</h2>
       <p className="mt-1 text-[12px] text-slate-500">
-        Finds the chunks closest in meaning to your question. It does not write an answer yet.
+        Finds the chunks closest in meaning to your question, without writing an answer.
+      </p>
+      <p className="mt-3 flex gap-2 rounded-xl border border-accent/25 bg-accent/[0.07] px-3 py-2 text-[12px] leading-relaxed text-slate-300">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+        Search always returns the closest chunks, even if none of them answer your question. A
+        higher score means closer, not correct.
       </p>
 
       <form onSubmit={submit} className="mt-4 space-y-3">
@@ -141,9 +172,7 @@ export default function SearchPanel({ documents, selected }) {
                     style={{ width: `${Math.max(0, Math.min(1, hit.score)) * 100}%` }}
                   />
                 </div>
-                <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-300">
-                  {hit.content}
-                </p>
+                <ChunkText text={hit.content} />
               </li>
             ))}
           </ol>

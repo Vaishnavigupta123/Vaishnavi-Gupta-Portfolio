@@ -41,7 +41,7 @@ export function createRagClient({ baseUrl, fetchImpl, storage }) {
     return session
   }
 
-  async function request(path, options = {}) {
+  async function send(path, options = {}) {
     if (!root) {
       throw new RagApiError('not_configured', 'The demo server is not connected yet.')
     }
@@ -52,10 +52,18 @@ export function createRagClient({ baseUrl, fetchImpl, storage }) {
         ...options,
         headers: { ...options.headers, 'X-Session-Id': sessionId() },
       })
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err
       throw new RagApiError('unreachable', 'Cannot reach the server.')
     }
+    return response
+  }
 
+  async function request(path, options = {}) {
+    return read(await send(path, options))
+  }
+
+  async function read(response) {
     if (response.status === 204) return null
 
     const body = await response.json().catch(() => null)
@@ -103,10 +111,57 @@ export function createRagClient({ baseUrl, fetchImpl, storage }) {
       })
     },
 
+    /**
+     * Ask a question and report the answer as it is written.
+     * onEvent receives 'sources', 'token' and 'done'. Failures throw.
+     */
+    async ask({ query, documentId, signal, onEvent }) {
+      const response = await send('/ask/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, ...(documentId ? { document_id: documentId } : {}) }),
+        signal,
+      })
+      if (!response.ok) return read(response) // throws with the server's message
+
+      let finished = false
+      await readEvents(response.body, (name, data) => {
+        if (name === 'error') throw new RagApiError(data.code, data.detail)
+        if (name === 'done') finished = true
+        onEvent(name, data)
+      })
+      if (!finished) throw new RagApiError('interrupted', 'The answer was cut off. Please try again.')
+    },
+
     async listChunks(id, page = 1) {
       const body = await request(`/documents/${id}/chunks/?page=${page}`)
       return { chunks: body.results, total: body.count, hasMore: Boolean(body.next) }
     },
+  }
+}
+
+/** Parse server-sent events from a byte stream and hand each one to `handle`. */
+async function readEvents(stream, handle) {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      buffer += decoder.decode(value, { stream: true })
+      const blocks = buffer.split('\n\n')
+      buffer = blocks.pop() // the last one may still be arriving
+      for (const block of blocks) {
+        const name = block.match(/^event: (.*)$/m)?.[1]
+        const data = block.match(/^data: (.*)$/m)?.[1]
+        if (name && data) handle(name, JSON.parse(data))
+      }
+    }
+  } catch (err) {
+    reader.cancel().catch(() => {})
+    if (err instanceof RagApiError || err?.name === 'AbortError') throw err
+    throw new RagApiError('interrupted', 'The answer was cut off. Please try again.')
   }
 }
 
